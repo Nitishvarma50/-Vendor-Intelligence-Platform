@@ -1,0 +1,27 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.env
+.venv/
+venv/
+ENV/
+env/
+
+# IDEs
+.vscode/
+.idea/
+
+# Logging & Data Results
+logs/
+results/
+dataset/
+
+# macOS files
+.DS_Store
+
+# Test scripts
+test_smtp.py
+test_openai.py
