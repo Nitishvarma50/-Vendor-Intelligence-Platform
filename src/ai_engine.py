@@ -12,7 +12,14 @@ logger = logging.getLogger("AIEngine")
 # It'll look for OPENAI_API_KEY in the environment
 client = OpenAI()
 
+from src.rag_engine import build_knowledge_base
+
 def extract_insights(processed_data_path="results/processed_data.json", output_path="results/insights.json"):
+    logger.info("Initializing RAG Engine and searching for relevant context...")
+    
+    # 1. Initialize RAG Store (SLA docs, past feedback)
+    vector_store = build_knowledge_base()
+
     logger.info("Starting AI Insight extraction via OpenAI...")
     
     if not os.path.exists(processed_data_path):
@@ -26,15 +33,23 @@ def extract_insights(processed_data_path="results/processed_data.json", output_p
     vendor_metrics = data.get('vendor_metrics', [])
     raw_comments = data.get('raw_comments_for_ai', {})
 
-    if not vendor_metrics:
-        logger.warning("No vendor metrics found in processed data.")
-        return False
+    # RAG: Retrieve context for each vendor's feedback context
+    rag_context = {}
+    if vector_store:
+        for vendor in [v['Vendor'] for v in vendor_metrics]:
+            # Search context using the vendor name and latest comments
+            query = f"{vendor} performance and SLA"
+            context = vector_store.search_context(query)
+            rag_context[vendor] = context
 
     # AI Prompt Construction
-    # We'll do a single pass to be efficient, providing context for the portfolio and individual vendors
+    # Providing RAG context for both SLAs and historical performance
     prompt = f"""
-    You are an expert Procurement Intelligence Analyst. Analyze the monthly vendor feedback data and generate a leadership-ready executive summary.
+    You are an expert Procurement Intelligence Analyst. Analyze the monthly vendor feedback data AND historical context (SLAs/History) to generate leadership-ready executive summaries.
     
+    HISTORICAL CONTEXT & SLAS (RAG Results):
+    {json.dumps(rag_context, indent=2)}
+
     PORTFOLIO OVERVIEW:
     - Average NPS: {portfolio_health.get('avg_nps', 'N/A')}
     - Average CSAT: {portfolio_health.get('avg_csat', 'N/A')}
@@ -48,14 +63,14 @@ def extract_insights(processed_data_path="results/processed_data.json", output_p
     {json.dumps(raw_comments, indent=2)}
     
     OUTPUT REQUIREMENTS:
-    Return a VALID JSON object with:
-    1. "executive_summary": A 120-150 word cohesive narrative highlighting overall performance, key risks, and strategic focus for the next month. Use a professional, leadership-oriented tone.
+    Return a VALID JSON object based on both current metrics and the provided SLAs/History.
+    1. "executive_summary": A 120-150 word cohesive narrative highlighting performance trends, SLA compliance risks (based on history), and strategic focus.
     2. "vendor_insights": An array of objects (one per vendor) containing:
        - "vendor": (string)
        - "sentiment": "Excellent", "Positive", "Neutral", "Mixed", or "Critical"
        - "key_strength": (string)
        - "key_weakness": (string)
-       - "recommendation": A specific, actionable management reco (string)
+       - "recommendation": A specific, actionable management reco, addressing any SLA gaps found in the context (string)
        - "status": "On-Track", "At-Risk", or "Delayed"
        - "metrics": {{ "nps": (float), "csat": (float) }}
     3. "watch_list": Array of vendor names requiring immediate leadership attention.

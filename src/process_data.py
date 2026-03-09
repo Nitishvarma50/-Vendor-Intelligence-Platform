@@ -10,6 +10,8 @@ load_dotenv()
 # Setup Logging
 logger = logging.getLogger("DataPipeline")
 
+from src.nlp_engine import analyze_vendor_feedback
+
 def process_vendor_data(input_file="data/vendor_feedback.csv", output_dir="results"):
     logger.info(f"Processing vendor data from: {input_file}")
     
@@ -53,12 +55,16 @@ def process_vendor_data(input_file="data/vendor_feedback.csv", output_dir="resul
     # Prepare data for AI
     vendor_comments = latest_df.groupby('Vendor')['Comments'].apply(list).to_dict()
 
+    # NLP Analysis (Sentiment + Topics)
+    nlp_results = analyze_vendor_feedback(vendor_comments)
+
     # Compile result
     result = {
         "portfolio_health": portfolio_health,
         "vendor_metrics": vendor_latest_stats.to_dict(orient='records'),
         "monthly_trends": monthly_stats.to_json(orient='records', date_format='iso'),
-        "raw_comments_for_ai": vendor_comments
+        "raw_comments_for_ai": vendor_comments,
+        "nlp_insights": nlp_results
     }
 
     os.makedirs(output_dir, exist_ok=True)

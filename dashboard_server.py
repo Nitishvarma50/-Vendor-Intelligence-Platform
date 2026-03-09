@@ -1,20 +1,16 @@
-from fastapi import FastAPI, BackgroundTasks, Request
+from fastapi import FastAPI, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import List
 import uvicorn
 import os
 import subprocess
-import logging
-import json
-from src.email_dispatcher import send_newsletter
-
-# Setup Logging
+import asyncio
 import logging
 import json
 import datetime
-from src.email_dispatcher import send_newsletter
+from src.email_dispatcher import send_newsletter_bulk
 
 # Setup Logging
 logging.basicConfig(level=logging.INFO)
@@ -32,6 +28,7 @@ if not os.path.exists(RESULTS_DIR):
 
 app.mount("/dashboard", StaticFiles(directory=RESULTS_DIR, html=True), name="results")
 
+
 @app.get("/")
 async def root():
     return {
@@ -40,11 +37,14 @@ async def root():
         "newsletter_url": "/dashboard/monthly_newsletter.html"
     }
 
+
 class NewsletterUpdate(BaseModel):
     html_content: str
 
+
 class SendRequest(BaseModel):
     emails: List[str]
+
 
 @app.get("/api/newsletter")
 async def get_newsletter():
@@ -53,6 +53,7 @@ async def get_newsletter():
         with open(newsletter_path, "r", encoding="utf-8") as f:
             return {"html": f.read()}
     return JSONResponse(status_code=404, content={"message": "Newsletter not found. Please run pipeline first."})
+
 
 @app.post("/api/newsletter/save")
 async def save_newsletter(data: NewsletterUpdate):
@@ -64,58 +65,59 @@ async def save_newsletter(data: NewsletterUpdate):
     except Exception as e:
         return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
 
+
 @app.post("/api/newsletter/send")
 async def send_newsletter_api(request: SendRequest):
     newsletter_path = os.path.join(RESULTS_DIR, "monthly_newsletter.html")
     if not os.path.exists(newsletter_path):
         return JSONResponse(status_code=400, content={"message": "Newsletter file not found"})
-    
-    success_count = 0
-    failed_emails = []
-    
-    for email in request.emails:
-        if send_newsletter(newsletter_path, recipient_email=email.strip()):
-            success_count += 1
-        else:
-            failed_emails.append(email)
-            
+
+    cleaned_emails = [email.strip() for email in request.emails if email and email.strip()]
+
+    # Offload blocking SMTP work so the async event loop stays responsive.
+    success_count, failed_emails = await asyncio.to_thread(
+        send_newsletter_bulk,
+        newsletter_path,
+        cleaned_emails,
+    )
+
     # Log to history
     if success_count > 0:
-        log_sent_history(request.emails, newsletter_path)
-            
+        log_sent_history(cleaned_emails, newsletter_path)
+
     return {
         "status": "completed",
         "sent_count": success_count,
         "failed_emails": failed_emails
     }
 
+
 def log_sent_history(emails, html_path):
     history = []
     if os.path.exists(HISTORY_FILE):
         try:
-            with open(HISTORY_FILE, "r") as f:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
                 history = json.load(f)
-        except:
+        except Exception:
             history = []
-            
-    with open(html_path, "r", encoding="utf-8") as f:
-        content_preview = f.read()[:500] + "..." # Store a snippet or keep it simple
-        
+
     entry = {
         "timestamp": datetime.datetime.now().isoformat(),
         "recipients": emails,
         "subject": f"Vendor Insights Report - {datetime.date.today().strftime('%b %Y')}"
     }
     history.insert(0, entry)
-    with open(HISTORY_FILE, "w") as f:
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history, f, indent=4)
+
 
 @app.get("/api/history")
 async def get_history():
     if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "r") as f:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     return []
+
 
 @app.post("/run-pipeline")
 async def trigger_pipeline(background_tasks: BackgroundTasks):
@@ -124,6 +126,7 @@ async def trigger_pipeline(background_tasks: BackgroundTasks):
     """
     background_tasks.add_task(run_main_pipeline)
     return {"status": "Pipeline execution started in background"}
+
 
 def run_main_pipeline():
     logger.info("Triggering main.py pipeline...")
@@ -137,12 +140,13 @@ def run_main_pipeline():
     except Exception as e:
         logger.error(f"Error running pipeline: {str(e)}")
 
+
 if __name__ == "__main__":
-    print("\n" + "="*50)
+    print("\n" + "=" * 50)
     print("VENDOR INSIGHTS DASHBOARD SERVER")
-    print("="*50)
+    print("=" * 50)
     print("View Dashboard: http://localhost:8000/dashboard/index.html")
     print("View Newsletter: http://localhost:8000/dashboard/monthly_newsletter.html")
-    print("="*50 + "\n")
-    
+    print("=" * 50 + "\n")
+
     uvicorn.run(app, host="0.0.0.0", port=8000)
