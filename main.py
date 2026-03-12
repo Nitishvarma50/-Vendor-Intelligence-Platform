@@ -23,9 +23,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("WorkflowManager")
 
-def run_pipeline():
+
+def run_pipeline(dispatch_email=True):
     logger.info("--- Starting Vendor Insights Pipeline ---")
-    
+
     # 1. Process Data
     if not process_vendor_data(input_file="data/vendor_feedback.csv", output_dir="results"):
         logger.error("Data processing failed. Terminating.")
@@ -35,18 +36,21 @@ def run_pipeline():
     if not extract_insights(processed_data_path="results/processed_data.json", output_path="results/insights.json"):
         logger.error("AI Insight extraction failed.")
         return
-    
+
     # 3. Generate Newsletter
     if not generate_newsletter(results_dir="results", template_file="newsletter_template.html"):
         logger.error("Newsletter generation failed.")
         return
 
     # 4. Dispatch Email
-    send_newsletter(html_path="results/monthly_newsletter.html")
+    if dispatch_email:
+        send_newsletter(html_path="results/monthly_newsletter.html")
+    else:
+        logger.info("Skipping automatic email dispatch for this run.")
 
     logger.info("--- Pipeline Completed Successfully ---")
-
     logger.info("View results in the 'results/' folder.")
 
+
 if __name__ == "__main__":
-    run_pipeline()
+    run_pipeline(dispatch_email=True)

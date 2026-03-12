@@ -138,3 +138,13 @@ python dashboard_server.py
 
 ---
 *Created for High-Impact Procurement Intelligence.*
+
+## Streamlit Dashboard
+
+To run the Python-first dashboard instead of the HTML/CSS/JS dashboard:
+
+```powershell
+streamlit run streamlit_app.py
+```
+
+This keeps the project easier to explain in interviews because the UI is now also written in Python.
