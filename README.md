@@ -9,7 +9,6 @@ A high-performance Enterprise GenAI pipeline designed for Procurement Intelligen
 
 ---
 
-## 🌟 Key Features (The "10/10" Portfolio Stack)
 
 ### 🤖 1. GenAI RAG Engine (Context-Aware Reasoning)
 
